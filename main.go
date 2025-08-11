@@ -96,17 +96,47 @@ func main() {
 <html>
 <head>
     <title>Plunger Monitor</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .controls { display: flex; gap: 20px; margin: 20px 0; }
+        .control-group { border: 1px solid #ccc; padding: 15px; border-radius: 5px; }
+        button { padding: 8px 16px; margin: 5px; border: none; border-radius: 3px; cursor: pointer; }
+        .start { background-color: #4CAF50; color: white; }
+        .stop { background-color: #f44336; color: white; }
+        .on { background-color: #2196F3; color: white; }
+        .off { background-color: #FF9800; color: white; }
+        #status { background: #f5f5f5; padding: 15px; border-radius: 5px; max-height: 400px; overflow-y: auto; }
+        .endpoint { margin: 5px 0; }
+        .method { font-weight: bold; color: #2196F3; }
+    </style>
 </head>
 <body>
     <h1>Plunger Monitor Server</h1>
-    <h2>Available Endpoints:</h2>
-    <ul>
-        <li><a href="/health">GET /health</a> - Health check</li>
-        <li><a href="/status">GET /status</a> - Current status (JSON)</li>
-        <li>POST /ozone/start?duration=30 - Start ozone generator</li>
-        <li>POST /ozone/stop - Stop ozone generator</li>
-        <li>WS /status/ws - Real-time status updates</li>
-    </ul>
+    
+    <div class="controls">
+        <div class="control-group">
+            <h3>Ozone Control</h3>
+            <button class="start" onclick="controlOzone('start', 30)">Start Ozone (30 min)</button>
+            <button class="start" onclick="controlOzone('start', 60)">Start Ozone (60 min)</button>
+            <button class="stop" onclick="controlOzone('stop')">Stop Ozone</button>
+        </div>
+        
+        <div class="control-group">
+            <h3>Pump Control</h3>
+            <button class="on" onclick="controlPump('on')">Turn Pump ON</button>
+            <button class="off" onclick="controlPump('off')">Turn Pump OFF</button>
+        </div>
+    </div>
+
+    <h2>API Endpoints:</h2>
+    <div class="endpoint"><span class="method">GET</span> <a href="/health">/health</a> - Health check</div>
+    <div class="endpoint"><span class="method">GET</span> <a href="/status">/status</a> - Current status (JSON)</div>
+    <div class="endpoint"><span class="method">POST</span> /ozone/start?duration=30 - Start ozone generator</div>
+    <div class="endpoint"><span class="method">POST</span> /ozone/stop - Stop ozone generator</div>
+    <div class="endpoint"><span class="method">POST</span> /pump/on - Turn pump on</div>
+    <div class="endpoint"><span class="method">POST</span> /pump/off - Turn pump off</div>
+    <div class="endpoint"><span class="method">WS</span> /status/ws - WebSocket for real-time status updates</div>
+
     <h2>Real-time Status:</h2>
     <pre id="status">Connecting...</pre>
     
@@ -120,7 +150,7 @@ func main() {
         };
         
         ws.onopen = function() {
-            statusEl.textContent = 'Connected to WebSocket';
+            statusEl.textContent = 'Connected to WebSocket - waiting for data...';
         };
         
         ws.onerror = function(error) {
@@ -130,6 +160,42 @@ func main() {
         ws.onclose = function() {
             statusEl.textContent = 'WebSocket connection closed';
         };
+        
+        // Control functions
+        async function controlOzone(action, duration = null) {
+            try {
+                let url = '/ozone/' + action;
+                if (action === 'start' && duration) {
+                    url += '?duration=' + duration;
+                }
+                
+                const response = await fetch(url, { method: 'POST' });
+                const result = await response.json();
+                
+                if (response.ok) {
+                    console.log('Ozone command sent:', result.message);
+                } else {
+                    console.error('Ozone command failed:', result);
+                }
+            } catch (error) {
+                console.error('Error sending ozone command:', error);
+            }
+        }
+        
+        async function controlPump(action) {
+            try {
+                const response = await fetch('/pump/' + action, { method: 'POST' });
+                const result = await response.json();
+                
+                if (response.ok) {
+                    console.log('Pump command sent:', result.message);
+                } else {
+                    console.error('Pump command failed:', result);
+                }
+            } catch (error) {
+                console.error('Error sending pump command:', error);
+            }
+        }
     </script>
 </body>
 </html>`)

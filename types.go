@@ -67,11 +67,16 @@ type MonitorContext struct {
 
 	// Channels for controlling monitoring
 	ozoneControlCh chan OzoneCommand
+	pumpControlCh  chan PumpCommand
 }
 
 type OzoneCommand struct {
 	Action   string // "start" or "stop"
 	Duration int    // minutes for start command
+}
+
+type PumpCommand struct {
+	Action string // "on" or "off"
 }
 
 // Sensors interface for hardware abstraction
@@ -82,6 +87,8 @@ type Sensors interface {
 	ReadLeakSensor() (detected bool, location string, err error)
 	TurnOzoneOn() error
 	TurnOzoneOff() error
+	TurnPumpOn() error
+	TurnPumpOff() error
 }
 
 // MockSensors implements Sensors interface for testing
@@ -118,5 +125,13 @@ func (m *MockSensors) TurnOzoneOn() error {
 }
 
 func (m *MockSensors) TurnOzoneOff() error {
+	return nil
+}
+
+func (m *MockSensors) TurnPumpOn() error {
+	return nil
+}
+
+func (m *MockSensors) TurnPumpOff() error {
 	return nil
 }

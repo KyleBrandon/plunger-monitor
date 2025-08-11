@@ -27,6 +27,7 @@ func NewMonitorContext() *MonitorContext {
 		sensorData:     sensorData,
 		startTime:      time.Now(),
 		ozoneControlCh: make(chan OzoneCommand, 10),
+		pumpControlCh:  make(chan PumpCommand, 10),
 	}
 }
 
@@ -74,6 +75,7 @@ func (mc *MonitorContext) Stop(sensors Sensors) {
 	mc.cancel()
 	mc.wg.Wait()
 	close(mc.ozoneControlCh)
+	close(mc.pumpControlCh)
 	slog.Info("Monitor routines stopped")
 }
 
@@ -100,6 +102,15 @@ func (mc *MonitorContext) ControlOzone(command OzoneCommand) {
 	case mc.ozoneControlCh <- command:
 	default:
 		slog.Warn("Ozone control channel is full, dropping command")
+	}
+}
+
+// ControlPump sends pump control commands
+func (mc *MonitorContext) ControlPump(command PumpCommand) {
+	select {
+	case mc.pumpControlCh <- command:
+	default:
+		slog.Warn("Pump control channel is full, dropping command")
 	}
 }
 
@@ -245,6 +256,29 @@ func (mc *MonitorContext) monitorPumpPower(sensors Sensors) {
 		case <-mc.ctx.Done():
 			slog.Info("Pump power monitoring stopped")
 			return
+		case command := <-mc.pumpControlCh:
+			switch command.Action {
+			case "on":
+				err := sensors.TurnPumpOn()
+				if err != nil {
+					slog.Error("Failed to turn pump on", "error", err)
+					mc.sensorData.Lock()
+					mc.sensorData.Pump.Error = err.Error()
+					mc.sensorData.Unlock()
+				} else {
+					slog.Info("Pump turned on")
+				}
+			case "off":
+				err := sensors.TurnPumpOff()
+				if err != nil {
+					slog.Error("Failed to turn pump off", "error", err)
+					mc.sensorData.Lock()
+					mc.sensorData.Pump.Error = err.Error()
+					mc.sensorData.Unlock()
+				} else {
+					slog.Info("Pump turned off")
+				}
+			}
 		case <-ticker.C:
 			powerOn, current, voltage, power, err := sensors.ReadPumpPower()
 			

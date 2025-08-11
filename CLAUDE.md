@@ -73,7 +73,9 @@ Each sensor type has its own goroutine with different update frequencies:
 - `GET /health` - Health check endpoint
 - `GET /status` - Current status as JSON
 - `POST /ozone/start?duration=30` - Start ozone generator
-- `POST /ozone/stop` - Stop ozone generator  
+- `POST /ozone/stop` - Stop ozone generator
+- `POST /pump/on` - Turn pump on
+- `POST /pump/off` - Turn pump off
 - `WS /status/ws` - WebSocket for real-time status updates
 
 ## Important Notes

@@ -27,6 +27,8 @@ func (h *StatusHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/status/ws", h.handleStatusWS)
 	mux.HandleFunc("/ozone/start", h.handleOzoneStart)
 	mux.HandleFunc("/ozone/stop", h.handleOzoneStop)
+	mux.HandleFunc("/pump/on", h.handlePumpOn)
+	mux.HandleFunc("/pump/off", h.handlePumpOff)
 	mux.HandleFunc("/status", h.handleStatus)
 }
 
@@ -95,6 +97,44 @@ func (h *StatusHandler) handleOzoneStop(w http.ResponseWriter, r *http.Request) 
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"status":  "ok",
 		"message": "ozone stop requested",
+	})
+}
+
+// handlePumpOn handles HTTP requests to turn pump on
+func (h *StatusHandler) handlePumpOn(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	
+	h.monitor.ControlPump(PumpCommand{
+		Action: "on",
+	})
+	
+	slog.Info("Pump on requested")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":  "ok",
+		"message": "pump on requested",
+	})
+}
+
+// handlePumpOff handles HTTP requests to turn pump off
+func (h *StatusHandler) handlePumpOff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	
+	h.monitor.ControlPump(PumpCommand{
+		Action: "off",
+	})
+	
+	slog.Info("Pump off requested")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":  "ok",
+		"message": "pump off requested",
 	})
 }
 
