@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -91,6 +92,9 @@ type Sensors interface {
 	TurnPumpOff() error
 }
 
+// HardwareSensors implements Sensors interface for real hardware
+type HardwareSensors struct{}
+
 // MockSensors implements Sensors interface for testing
 type MockSensors struct{}
 
@@ -134,4 +138,155 @@ func (m *MockSensors) TurnPumpOn() error {
 
 func (m *MockSensors) TurnPumpOff() error {
 	return nil
+}
+
+// HardwareSensors implementation for real hardware control
+func (h *HardwareSensors) ReadTemperatures() (float64, float64, error) {
+	// TODO: Implement real DS18B20 temperature sensor reading
+	// Example implementation would use github.com/yryz/ds18b20 package:
+	//
+	// sensors, err := ds18b20.Sensors()
+	// if err != nil || len(sensors) < 2 {
+	//     return 0, 0, fmt.Errorf("failed to find temperature sensors: %v", err)
+	// }
+	//
+	// waterTemp, err := ds18b20.Temperature(sensors[0]) // Water sensor
+	// if err != nil {
+	//     return 0, 0, fmt.Errorf("failed to read water temperature: %v", err)
+	// }
+	//
+	// roomTemp, err := ds18b20.Temperature(sensors[1]) // Room sensor
+	// if err != nil {
+	//     return 0, 0, fmt.Errorf("failed to read room temperature: %v", err)
+	// }
+	//
+	// // Convert from Celsius to Fahrenheit
+	// return waterTemp*9/5+32, roomTemp*9/5+32, nil
+	
+	return 0, 0, fmt.Errorf("hardware temperature sensors not implemented")
+}
+
+func (h *HardwareSensors) ReadOzoneStatus() (bool, error) {
+	// TODO: Implement real ozone generator status reading
+	// This would typically read from a GPIO pin or relay status
+	return false, fmt.Errorf("hardware ozone status reading not implemented")
+}
+
+func (h *HardwareSensors) ReadPumpPower() (bool, float64, float64, float64, error) {
+	// TODO: Implement real pump power monitoring
+	// This would read from current sensors, voltage monitors, etc.
+	// Example with ADC readings:
+	//
+	// currentReading := readADC(currentSensorPin)
+	// voltageReading := readADC(voltageSensorPin)
+	// current := convertADCToCurrent(currentReading)
+	// voltage := convertADCToVoltage(voltageReading)
+	// power := current * voltage
+	// powerOn := current > minimumCurrentThreshold
+	//
+	// return powerOn, current, voltage, power, nil
+	
+	return false, 0, 0, 0, fmt.Errorf("hardware pump power monitoring not implemented")
+}
+
+func (h *HardwareSensors) ReadLeakSensor() (bool, string, error) {
+	// TODO: Implement real leak sensor reading
+	// This would typically read from digital GPIO pins for leak detectors
+	// Example implementation:
+	//
+	// leakPin1 := readGPIO(leakSensor1Pin)
+	// leakPin2 := readGPIO(leakSensor2Pin)
+	// leakPin3 := readGPIO(leakSensor3Pin)
+	//
+	// if leakPin1 {
+	//     return true, "main_drain", nil
+	// } else if leakPin2 {
+	//     return true, "pump_area", nil
+	// } else if leakPin3 {
+	//     return true, "filter_housing", nil
+	// }
+	//
+	// return false, "", nil
+	
+	return false, "", fmt.Errorf("hardware leak sensors not implemented")
+}
+
+func (h *HardwareSensors) TurnOzoneOn() error {
+	// TODO: Implement real ozone generator control
+	// This would typically control a relay via GPIO
+	// Example implementation using rpio:
+	//
+	// import "github.com/stianeikeland/go-rpio/v4"
+	//
+	// err := rpio.Open()
+	// if err != nil {
+	//     return fmt.Errorf("failed to open GPIO: %v", err)
+	// }
+	// defer rpio.Close()
+	//
+	// ozonePin := rpio.Pin(ozoneRelayGPIOPin)
+	// ozonePin.Output()
+	// ozonePin.High() // Turn relay on
+	//
+	// return nil
+	
+	return fmt.Errorf("hardware ozone control not implemented")
+}
+
+func (h *HardwareSensors) TurnOzoneOff() error {
+	// TODO: Implement real ozone generator control
+	// Example implementation using rpio:
+	//
+	// err := rpio.Open()
+	// if err != nil {
+	//     return fmt.Errorf("failed to open GPIO: %v", err)
+	// }
+	// defer rpio.Close()
+	//
+	// ozonePin := rpio.Pin(ozoneRelayGPIOPin)
+	// ozonePin.Output()
+	// ozonePin.Low() // Turn relay off
+	//
+	// return nil
+	
+	return fmt.Errorf("hardware ozone control not implemented")
+}
+
+func (h *HardwareSensors) TurnPumpOn() error {
+	// TODO: Implement real pump control
+	// This would typically control a relay or contactor via GPIO
+	// Example implementation:
+	//
+	// err := rpio.Open()
+	// if err != nil {
+	//     return fmt.Errorf("failed to open GPIO: %v", err)
+	// }
+	// defer rpio.Close()
+	//
+	// pumpPin := rpio.Pin(pumpRelayGPIOPin)
+	// pumpPin.Output()
+	// pumpPin.High() // Turn relay on
+	//
+	// return nil
+	
+	return fmt.Errorf("hardware pump control not implemented")
+}
+
+func (h *HardwareSensors) TurnPumpOff() error {
+	// TODO: Implement real pump control
+	// Example implementation:
+	//
+	// err := rpio.Open()
+	// if err != nil {
+	//     return fmt.Errorf("failed to open GPIO: %v", err)
+	// }
+	// defer rpio.Close()
+	//
+	// pumpPin := rpio.Pin(pumpRelayGPIOPin)
+	// pumpPin.Output()
+	// pumpPin.Low() // Turn relay off
+	//
+	// return nil
+	
+	return fmt.Errorf("hardware pump control not implemented")
 }

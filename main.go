@@ -53,6 +53,7 @@ func main() {
 	// Command line flags
 	var logLevel = flag.String("log-level", "info", "Log level (debug, info, warn, error)")
 	var logFile = flag.String("log-file", "", "Log file path (default: stderr)")
+	var useMockSensors = flag.Bool("mock-sensors", false, "Use mock sensors instead of real hardware")
 	flag.Parse()
 	
 	// Configure structured logging
@@ -63,8 +64,15 @@ func main() {
 	// Create monitor context
 	monitor := NewMonitorContext()
 	
-	// Create mock sensors (replace with real hardware sensors in production)
-	sensors := &MockSensors{}
+	// Create sensors based on command line flag
+	var sensors Sensors
+	if *useMockSensors {
+		sensors = &MockSensors{}
+		slog.Info("Using mock sensors for testing")
+	} else {
+		sensors = &HardwareSensors{}
+		slog.Info("Using hardware sensors for production")
+	}
 	
 	// Start monitoring routines
 	monitor.Start(sensors)

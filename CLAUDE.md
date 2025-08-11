@@ -18,10 +18,13 @@ This is the plunger-monitor project - a Golang server that provides hardware mon
 ### Command Line Options
 - `-log-level` - Set log level: debug, info, warn, error (default: info)
 - `-log-file` - Set log file path (default: stderr)
+- `-mock-sensors` - Use mock sensors instead of real hardware (default: false)
 
 Examples:
 - `go run . -log-level=debug` - Run with debug logging to stderr
 - `go run . -log-file=monitor.log -log-level=warn` - Log warnings+ to file
+- `go run . -mock-sensors` - Run with mock sensors for testing
+- `go run . -mock-sensors=false` - Run with hardware sensors for production
 
 ### Development Tools
 - `make fmt` - Format code with go fmt
@@ -56,8 +59,19 @@ Examples:
 
 The server follows the pattern from the original plunger-server:
 - **MonitorContext** - Manages monitoring goroutines and in-memory state
-- **Sensors interface** - Hardware abstraction layer with MockSensors implementation
+- **Sensors interface** - Hardware abstraction layer
 - **SensorData** - Thread-safe in-memory storage for current sensor readings
+
+### Sensor Implementations
+- **MockSensors** - Simulated sensors for development and testing
+- **HardwareSensors** - Real hardware sensor interface (stubs for implementation)
+
+The HardwareSensors struct provides TODO stubs for real hardware integration:
+- **Temperature**: DS18B20 sensors via 1-Wire protocol
+- **Ozone Control**: GPIO relay control for ozone generator
+- **Pump Control**: GPIO relay/contactor control for pump
+- **Power Monitoring**: ADC readings for current/voltage sensors
+- **Leak Detection**: GPIO digital inputs for leak detectors
 
 ### Monitoring Goroutines
 
@@ -81,7 +95,9 @@ Each sensor type has its own goroutine with different update frequencies:
 ## Important Notes
 
 - All sensor data is stored in memory only (no database persistence)
-- Uses MockSensors by default - replace with hardware implementation
+- **Hardware sensors by default** - use `-mock-sensors` flag for testing
+- MockSensors provide realistic simulated data for development
+- HardwareSensors contain TODO stubs for real hardware implementation
 - WebSocket sends updates every second with 30-second heartbeat pings
 - Ozone generator has auto-stop functionality based on duration
 - Server includes graceful shutdown with 30-second timeout
