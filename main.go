@@ -27,7 +27,7 @@ func setupLogging(level, file string) {
 	default:
 		slogLevel = slog.LevelInfo
 	}
-	
+
 	// Configure output destination
 	var output *os.File = os.Stderr // default to stderr
 	if file != "" {
@@ -38,12 +38,12 @@ func setupLogging(level, file string) {
 			output = os.Stderr
 		}
 	}
-	
+
 	// Create slog handler with options
 	opts := &slog.HandlerOptions{
 		Level: slogLevel,
 	}
-	
+
 	handler := slog.NewTextHandler(output, opts)
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
@@ -55,50 +55,60 @@ func main() {
 	var logFile = flag.String("log-file", "", "Log file path (default: stderr)")
 	var useMockSensors = flag.Bool("mock-sensors", false, "Use mock sensors instead of real hardware")
 	flag.Parse()
-	
+
 	// Configure structured logging
 	setupLogging(*logLevel, *logFile)
-	
+
 	slog.Info("Starting Plunger Monitor Server...")
-	
+
 	// Create monitor context
 	monitor := NewMonitorContext()
-	
+
+	// Load configuration (regardless of sensor type)
+	hwConfig, err := loadHardwareConfig("./hardware-config.yaml")
+	if err != nil {
+		slog.Warn("Failed to load hardware config, using defaults", "error", err)
+		hwConfig = getDefaultHardwareConfig()
+	}
+
 	// Create sensors based on command line flag
 	var sensors Sensors
 	if *useMockSensors {
 		sensors = &MockSensors{}
 		slog.Info("Using mock sensors for testing")
 	} else {
-		sensors = &HardwareSensors{}
+		hwSensors, _ := NewHardwareSensors()
+		sensors = hwSensors
 		slog.Info("Using hardware sensors for production")
 	}
-	
+
+	config := hwConfig
+
 	// Start monitoring routines
 	monitor.Start(sensors)
 	defer monitor.Stop(sensors)
-	
+
 	// Create status handler
 	statusHandler := NewStatusHandler(monitor)
-	
+
 	// Setup HTTP routes
 	mux := http.NewServeMux()
 	statusHandler.RegisterRoutes(mux)
-	
+
 	// Add a simple health check endpoint
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprintf(w, `{"status":"healthy","uptime":"%s"}`, time.Since(monitor.startTime).String())
 	})
-	
+
 	// Add basic index page with API documentation
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
 		}
-		
+
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprintf(w, `<!DOCTYPE html>
 <html>
@@ -149,7 +159,7 @@ func main() {
     <pre id="status">Connecting...</pre>
     
     <script>
-        const ws = new WebSocket('ws://localhost:8080/status/ws');
+        const ws = new WebSocket('ws://localhost:' + window.location.port + '/status/ws');
         const statusEl = document.getElementById('status');
         
         ws.onmessage = function(event) {
@@ -208,16 +218,17 @@ func main() {
 </body>
 </html>`)
 	})
-	
-	// Create HTTP server
+
+	// Create HTTP server with configured port
+	serverAddr := fmt.Sprintf(":%d", config.Server.Port)
 	server := &http.Server{
-		Addr:         ":8080",
+		Addr:         serverAddr,
 		Handler:      mux,
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
-	
+
 	// Start server in a goroutine
 	serverErr := make(chan error, 1)
 	go func() {
@@ -226,11 +237,11 @@ func main() {
 			serverErr <- err
 		}
 	}()
-	
+
 	// Wait for interrupt signal or server error
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	
+
 	select {
 	case <-quit:
 		slog.Info("Received shutdown signal")
@@ -238,18 +249,19 @@ func main() {
 		slog.Error("Server failed to start", "error", err)
 		return // This will trigger the defer and ensure safe shutdown
 	}
-	
+
 	slog.Info("Shutting down server...")
-	
+
 	// Create shutdown context with timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	
+
 	// Shutdown HTTP server
 	if err := server.Shutdown(ctx); err != nil {
 		slog.Error("Server forced to shutdown", "error", err)
 		os.Exit(1)
 	}
-	
+
 	slog.Info("Server exited")
 }
+

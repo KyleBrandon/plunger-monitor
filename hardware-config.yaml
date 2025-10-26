@@ -1,0 +1,30 @@
+# Hardware Configuration for Plunger Monitor
+# GPIO pin assignments and sensor addresses
+
+server:
+  port: 8080 # HTTP server port
+
+gpio:
+  ozone_relay_pin: 24 # GPIO pin for ozone relay control
+  pump_relay_pin: 22 # GPIO pin for pump relay/contactor control
+  leak_sensor_pin: 17 # GPIO pin for leak detection sensor
+
+temperature:
+  sensors:
+    water:
+      address: "28-0b2324d1b5ce" # DS18B20 1-Wire address for water temperature
+      calibration_offset: -1.67 # Temperature calibration offset in degrees C
+    room:
+      address: "28-5790d446025f" # DS18B20 1-Wire address for room temperature
+      calibration_offset: -1.11 # Temperature calibration offset in degrees C
+
+ozone:
+  relay_normally_open: true # false for normally-closed relay (normally_on: false)
+
+pump:
+  relay_normally_open: false # false for normally-closed relay (normally_on: true)
+
+leak:
+  locations:
+    - "Pool Area" # Single leak detection zone
+

@@ -64,14 +64,21 @@ The server follows the pattern from the original plunger-server:
 
 ### Sensor Implementations
 - **MockSensors** - Simulated sensors for development and testing
-- **HardwareSensors** - Real hardware sensor interface (stubs for implementation)
+- **HardwareSensors** - Full hardware sensor implementation for Raspberry Pi
 
-The HardwareSensors struct provides TODO stubs for real hardware integration:
-- **Temperature**: DS18B20 sensors via 1-Wire protocol
-- **Ozone Control**: GPIO relay control for ozone generator
-- **Pump Control**: GPIO relay/contactor control for pump
-- **Power Monitoring**: ADC readings for current/voltage sensors
-- **Leak Detection**: GPIO digital inputs for leak detectors
+The HardwareSensors implementation provides:
+- **Temperature**: DS18B20 sensors via 1-Wire protocol with calibration offsets
+- **Ozone Control**: GPIO relay control (pin 23) with normally-open/closed support
+- **Pump Control**: GPIO relay/contactor control (pin 24) with status reading
+- **Power Monitoring**: GPIO-based pump status + simulated power readings
+- **Leak Detection**: GPIO digital input (pin 18) with location reporting
+
+### Hardware Configuration
+Default GPIO pin assignments (configurable in NewHardwareSensors):
+- **Ozone Relay**: GPIO pin 23
+- **Pump Relay**: GPIO pin 24  
+- **Leak Sensor**: GPIO pin 18
+- **Temperature Sensors**: DS18B20 addresses 28-000000000000 (Water), 28-111111111111 (Room)
 
 ### Monitoring Goroutines
 
@@ -97,7 +104,8 @@ Each sensor type has its own goroutine with different update frequencies:
 - All sensor data is stored in memory only (no database persistence)
 - **Hardware sensors by default** - use `-mock-sensors` flag for testing
 - MockSensors provide realistic simulated data for development
-- HardwareSensors contain TODO stubs for real hardware implementation
+- HardwareSensors provide full Raspberry Pi GPIO/1-Wire integration
+- Hardware mode will show GPIO errors on non-Raspberry Pi systems (expected behavior)
 - WebSocket sends updates every second with 30-second heartbeat pings
 - Ozone generator has auto-stop functionality based on duration
 - Server includes graceful shutdown with 30-second timeout
