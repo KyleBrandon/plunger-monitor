@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is the plunger-monitor project - a Golang server that provides hardware monitoring capabilities for a plunge pool system. It monitors temperature, ozone, pump power, and leaks, maintaining state in memory and providing real-time updates via WebSocket connections.
+This is the plunger-monitor project - a Golang server that provides hardware monitoring capabilities for a plunge pool system. It monitors temperature, ozone, pump status, and leaks, maintaining state in memory and providing real-time updates via WebSocket connections.
 
 ## Development Commands
 
@@ -69,8 +69,7 @@ The server follows the pattern from the original plunger-server:
 The HardwareSensors implementation provides:
 - **Temperature**: DS18B20 sensors via 1-Wire protocol with calibration offsets
 - **Ozone Control**: GPIO relay control (pin 23) with normally-open/closed support
-- **Pump Control**: GPIO relay/contactor control (pin 24) with status reading
-- **Power Monitoring**: GPIO-based pump status + simulated power readings
+- **Pump Status**: GPIO relay/contactor control (pin 24) with on/off status reading
 - **Leak Detection**: GPIO digital input (pin 18) with location reporting
 
 ### Hardware Configuration
@@ -85,7 +84,7 @@ Default GPIO pin assignments (configurable in NewHardwareSensors):
 Each sensor type has its own goroutine with different update frequencies:
 - **Temperature**: 5-second intervals (water & room temp)
 - **Ozone**: 2-second intervals with command processing for start/stop
-- **Pump Power**: 1-second intervals (current, voltage, power)  
+- **Pump Status**: 1-second intervals (on/off status only)
 - **Leak Detection**: 1-second intervals with immediate alerting
 
 ### API Endpoints

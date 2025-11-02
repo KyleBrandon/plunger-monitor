@@ -7,7 +7,6 @@ import (
 	"os"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/stianeikeland/go-rpio/v4"
@@ -42,9 +41,6 @@ type OzoneData struct {
 
 type PumpData struct {
 	PowerOn   bool      `json:"power_on"`
-	Current   float64   `json:"current_amps"`
-	Voltage   float64   `json:"voltage"`
-	Power     float64   `json:"power_watts"`
 	Timestamp time.Time `json:"timestamp"`
 	Error     string    `json:"error,omitempty"`
 }
@@ -90,9 +86,11 @@ type PumpCommand struct {
 
 // Sensors interface for hardware abstraction
 type Sensors interface {
+	Init() error
+	Close() error
 	ReadTemperatures() (waterTemp, roomTemp float64, err error)
 	ReadOzoneStatus() (running bool, err error)
-	ReadPumpPower() (powerOn bool, current, voltage, power float64, err error)
+	ReadPumpStatus() (powerOn bool, err error)
 	ReadLeakSensor() (detected bool, location string, err error)
 	TurnOzoneOn() error
 	TurnOzoneOff() error
@@ -150,26 +148,6 @@ type SensorConfig struct {
 type HardwareSensors struct {
 	config     SensorConfig
 	gpioAccess bool
-}
-
-// checkGPIOAccess safely checks if GPIO is accessible without causing segfaults
-func checkGPIOAccess() bool {
-	// Check if /dev/mem exists and is accessible
-	if _, err := os.Stat("/dev/mem"); os.IsNotExist(err) {
-		slog.Debug("GPIO not available: /dev/mem does not exist")
-		return false
-	}
-
-	// Try to open /dev/mem with read access to test permissions
-	fd, err := syscall.Open("/dev/mem", syscall.O_RDONLY, 0)
-	if err != nil {
-		slog.Debug("GPIO not accessible", "error", err)
-		return false
-	}
-	syscall.Close(fd)
-
-	slog.Debug("GPIO access available")
-	return true
 }
 
 // loadHardwareConfig loads hardware configuration from YAML file
@@ -249,16 +227,50 @@ func NewHardwareSensors() (*HardwareSensors, HardwareConfig) {
 
 	slog.Debug("Final sensor config", "temp_sensor_count", len(config.TemperatureSensors))
 
-	// Check GPIO access during initialization
-	gpioAvailable := checkGPIOAccess()
-	if !gpioAvailable {
-		slog.Warn("GPIO access not available - hardware sensors will return errors")
-	}
-
 	return &HardwareSensors{
 		config:     config,
-		gpioAccess: gpioAvailable,
+		gpioAccess: false, // Will be set to true in Init() if rpio.Open() succeeds
 	}, hwConfig
+}
+
+// Init initializes the GPIO system (call once at startup)
+func (h *HardwareSensors) Init() error {
+	// Log temperature sensor configuration
+	slog.Info("Temperature sensors configured", "count", len(h.config.TemperatureSensors))
+	for name, sensor := range h.config.TemperatureSensors {
+		slog.Info("Temperature sensor",
+			"name", name,
+			"address", sensor.Address,
+			"calibration_offset", sensor.CalibrationOffsetCelsius)
+	}
+
+	// Try to open GPIO - this is the authoritative check for GPIO availability
+	if err := rpio.Open(); err != nil {
+		slog.Warn("GPIO not available - hardware operations will fail", "error", err)
+		h.gpioAccess = false
+		// Don't return error - allow server to start with GPIO disabled
+		return nil
+	}
+
+	// GPIO opened successfully
+	h.gpioAccess = true
+	slog.Info("GPIO initialized successfully")
+	return nil
+}
+
+// Close closes the GPIO system (call once at shutdown)
+func (h *HardwareSensors) Close() error {
+	if !h.gpioAccess {
+		return nil
+	}
+
+	if err := rpio.Close(); err != nil {
+		slog.Error("Failed to close GPIO", "error", err)
+		return fmt.Errorf("failed to close GPIO: %v", err)
+	}
+
+	slog.Info("GPIO closed successfully")
+	return nil
 }
 
 // getDefaultHardwareConfig returns default hardware configuration
@@ -319,6 +331,14 @@ func getDefaultHardwareConfig() HardwareConfig {
 // MockSensors implements Sensors interface for testing
 type MockSensors struct{}
 
+func (m *MockSensors) Init() error {
+	return nil
+}
+
+func (m *MockSensors) Close() error {
+	return nil
+}
+
 func (m *MockSensors) ReadTemperatures() (float64, float64, error) {
 	// Simulate temperature readings
 	waterTemp := 55.0 + float64(time.Now().UnixNano()%10000)/1000.0 // 55-65°F range
@@ -331,13 +351,10 @@ func (m *MockSensors) ReadOzoneStatus() (bool, error) {
 	return false, nil
 }
 
-func (m *MockSensors) ReadPumpPower() (bool, float64, float64, float64, error) {
-	// Simulate pump power readings
+func (m *MockSensors) ReadPumpStatus() (bool, error) {
+	// Simulate pump status
 	powerOn := time.Now().Unix()%60 < 30 // on for 30s, off for 30s
-	current := 5.2
-	voltage := 120.0
-	power := current * voltage
-	return powerOn, current, voltage, power, nil
+	return powerOn, nil
 }
 
 func (m *MockSensors) ReadLeakSensor() (bool, string, error) {
@@ -367,7 +384,7 @@ func (h *HardwareSensors) readTemperatureSensor(device *DeviceConfig) (float64, 
 
 	t, err := ds18b20.Temperature(device.Address)
 	if err != nil {
-		slog.Error("Failed to read temperature sensor", "name", device.Name, "address", device.Address, "error", err)
+		// Return error without logging - ReadTemperatures() will log at WARN level
 		return 0, err
 	}
 
@@ -377,19 +394,17 @@ func (h *HardwareSensors) readTemperatureSensor(device *DeviceConfig) (float64, 
 	// Convert from Celsius to Fahrenheit
 	tempF := (t * 9 / 5) + 32
 
-	slog.Debug("Temperature reading", "name", device.Name, "celsius", t, "fahrenheit", tempF)
+	slog.Debug("Temperature reading",
+		"name", device.Name,
+		"address", device.Address,
+		"celsius", t,
+		"fahrenheit", tempF)
 	return tempF, nil
 }
 
 // ReadTemperatures reads both water and room temperature sensors
 func (h *HardwareSensors) ReadTemperatures() (float64, float64, error) {
 	slog.Debug("Reading temperature sensors")
-
-	// Log available temperature sensors
-	slog.Debug("Available temperature sensors", "count", len(h.config.TemperatureSensors))
-	for name, device := range h.config.TemperatureSensors {
-		slog.Debug("Temperature sensor config", "name", name, "address", device.Address, "offset", device.CalibrationOffsetCelsius)
-	}
 
 	var waterTemp, roomTemp float64
 	var waterErr, roomErr error
@@ -398,15 +413,9 @@ func (h *HardwareSensors) ReadTemperatures() (float64, float64, error) {
 	if waterDevice, exists := h.config.TemperatureSensors["Water"]; exists {
 		slog.Debug("Reading Water temperature sensor", "address", waterDevice.Address)
 		waterTemp, waterErr = h.readTemperatureSensor(&waterDevice)
-		if waterErr != nil {
-			slog.Error("Water temperature sensor error", "error", waterErr, "address", waterDevice.Address)
-		}
 	} else if waterDevice, exists := h.config.TemperatureSensors["water"]; exists {
 		slog.Debug("Reading water temperature sensor", "address", waterDevice.Address)
 		waterTemp, waterErr = h.readTemperatureSensor(&waterDevice)
-		if waterErr != nil {
-			slog.Error("water temperature sensor error", "error", waterErr, "address", waterDevice.Address)
-		}
 	} else {
 		slog.Warn("Water/water temperature sensor not found in config")
 		waterErr = fmt.Errorf("water temperature sensor not configured")
@@ -416,15 +425,9 @@ func (h *HardwareSensors) ReadTemperatures() (float64, float64, error) {
 	if roomDevice, exists := h.config.TemperatureSensors["Room"]; exists {
 		slog.Debug("Reading Room temperature sensor", "address", roomDevice.Address)
 		roomTemp, roomErr = h.readTemperatureSensor(&roomDevice)
-		if roomErr != nil {
-			slog.Error("Room temperature sensor error", "error", roomErr, "address", roomDevice.Address)
-		}
 	} else if roomDevice, exists := h.config.TemperatureSensors["room"]; exists {
 		slog.Debug("Reading room temperature sensor", "address", roomDevice.Address)
 		roomTemp, roomErr = h.readTemperatureSensor(&roomDevice)
-		if roomErr != nil {
-			slog.Error("room temperature sensor error", "error", roomErr, "address", roomDevice.Address)
-		}
 	} else {
 		slog.Warn("Room/room temperature sensor not found in config")
 		roomErr = fmt.Errorf("room temperature sensor not configured")
@@ -451,25 +454,16 @@ func (h *HardwareSensors) ReadOzoneStatus() (bool, error) {
 	return h.isDeviceOn(&h.config.OzoneDevice)
 }
 
-func (h *HardwareSensors) ReadPumpPower() (bool, float64, float64, float64, error) {
-	slog.Debug("Reading pump power status")
+func (h *HardwareSensors) ReadPumpStatus() (bool, error) {
+	slog.Debug("Reading pump status")
 
 	// Check if pump is on via GPIO
 	powerOn, err := h.isDeviceOn(&h.config.PumpDevice)
 	if err != nil {
-		return false, 0, 0, 0, fmt.Errorf("failed to read pump GPIO status: %v", err)
+		return false, fmt.Errorf("failed to read pump GPIO status: %v", err)
 	}
 
-	// TODO: Implement real power monitoring with current/voltage sensors
-	// For now, simulate power readings when pump is on
-	var current, voltage, power float64
-	if powerOn {
-		current = 5.2   // Simulated 5.2 amps
-		voltage = 120.0 // Simulated 120V
-		power = current * voltage
-	}
-
-	return powerOn, current, voltage, power, nil
+	return powerOn, nil
 }
 
 func (h *HardwareSensors) ReadLeakSensor() (bool, string, error) {
@@ -487,25 +481,12 @@ func (h *HardwareSensors) ReadLeakSensor() (bool, string, error) {
 		}
 	}()
 
-	if err := rpio.Open(); err != nil {
-		return false, "", fmt.Errorf("failed to open GPIO: %v", err)
-	}
-	defer rpio.Close()
-
 	pinNumber, err := strconv.Atoi(h.config.LeakSensor.Address)
 	if err != nil {
 		return false, "", fmt.Errorf("invalid leak sensor pin address %s: %v", h.config.LeakSensor.Address, err)
 	}
 
 	pin := rpio.Pin(pinNumber)
-
-	// Safely set pin mode
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("GPIO pin operation failed", "pin", pinNumber, "panic", r)
-		}
-	}()
-
 	pin.Input()
 	res := pin.Read()
 
@@ -553,25 +534,12 @@ func (h *HardwareSensors) isDeviceOn(device *DeviceConfig) (bool, error) {
 		}
 	}()
 
-	if err := rpio.Open(); err != nil {
-		return false, fmt.Errorf("failed to open GPIO: %v", err)
-	}
-	defer rpio.Close()
-
 	pinNumber, err := strconv.Atoi(device.Address)
 	if err != nil {
 		return false, fmt.Errorf("invalid pin address %s: %v", device.Address, err)
 	}
 
 	pin := rpio.Pin(pinNumber)
-
-	// Safely access GPIO pin
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("GPIO pin access failed", "device", device.Name, "pin", pinNumber, "panic", r)
-		}
-	}()
-
 	pin.Input()
 	res := pin.Read()
 
@@ -602,25 +570,12 @@ func (h *HardwareSensors) turnDeviceOn(device *DeviceConfig) error {
 		}
 	}()
 
-	if err := rpio.Open(); err != nil {
-		return fmt.Errorf("failed to open GPIO: %v", err)
-	}
-	defer rpio.Close()
-
 	pinNumber, err := strconv.Atoi(device.Address)
 	if err != nil {
 		return fmt.Errorf("invalid pin address %s: %v", device.Address, err)
 	}
 
 	pin := rpio.Pin(pinNumber)
-
-	// Safely access GPIO pin
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("GPIO device control failed", "device", device.Name, "pin", pinNumber, "panic", r)
-		}
-	}()
-
 	pin.Output()
 
 	// If the device is normally on, that means the pin is low when it is on
@@ -648,25 +603,12 @@ func (h *HardwareSensors) turnDeviceOff(device *DeviceConfig) error {
 		}
 	}()
 
-	if err := rpio.Open(); err != nil {
-		return fmt.Errorf("failed to open GPIO: %v", err)
-	}
-	defer rpio.Close()
-
 	pinNumber, err := strconv.Atoi(device.Address)
 	if err != nil {
 		return fmt.Errorf("invalid pin address %s: %v", device.Address, err)
 	}
 
 	pin := rpio.Pin(pinNumber)
-
-	// Safely access GPIO pin
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("GPIO device control failed", "device", device.Name, "pin", pinNumber, "panic", r)
-		}
-	}()
-
 	pin.Output()
 
 	// If the device is normally on, that means the pin is high when it is off

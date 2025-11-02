@@ -10,7 +10,7 @@ import (
 // NewMonitorContext creates a new monitoring context
 func NewMonitorContext() *MonitorContext {
 	ctx, cancel := context.WithCancel(context.Background())
-	
+
 	// Initialize sensor data with safe defaults
 	sensorData := &SensorData{
 		LastUpdated: time.Now(),
@@ -19,7 +19,7 @@ func NewMonitorContext() *MonitorContext {
 			SecondsLeft: 0,
 		},
 	}
-	
+
 	return &MonitorContext{
 		ctx:            ctx,
 		cancel:         cancel,
@@ -34,35 +34,35 @@ func NewMonitorContext() *MonitorContext {
 // Start begins all monitoring goroutines
 func (mc *MonitorContext) Start(sensors Sensors) {
 	slog.Info("Starting monitor routines...")
-	
+
 	// Start temperature monitoring
 	mc.wg.Add(1)
 	go mc.monitorTemperatures(sensors)
-	
+
 	// Start ozone monitoring
 	mc.wg.Add(1)
 	go mc.monitorOzone(sensors)
-	
-	// Start pump power monitoring
+
+	// Start pump monitoring
 	mc.wg.Add(1)
 	go mc.monitorPumpPower(sensors)
-	
+
 	// Start leak monitoring
 	mc.wg.Add(1)
 	go mc.monitorLeaks(sensors)
-	
+
 	slog.Info("Monitor routines started")
 }
 
 // Stop gracefully shuts down monitoring and ensures ozone is OFF
 func (mc *MonitorContext) Stop(sensors Sensors) {
 	slog.Info("Stopping monitor routines...")
-	
+
 	// Ensure ozone is turned OFF before shutdown
 	mc.sensorData.RLock()
 	ozoneRunning := mc.sensorData.Ozone.Running
 	mc.sensorData.RUnlock()
-	
+
 	if ozoneRunning {
 		slog.Info("Ensuring ozone is OFF before shutdown...")
 		if err := sensors.TurnOzoneOff(); err != nil {
@@ -71,7 +71,7 @@ func (mc *MonitorContext) Stop(sensors Sensors) {
 			slog.Info("Ozone confirmed OFF during shutdown")
 		}
 	}
-	
+
 	mc.cancel()
 	mc.wg.Wait()
 	close(mc.ozoneControlCh)
@@ -83,9 +83,9 @@ func (mc *MonitorContext) Stop(sensors Sensors) {
 func (mc *MonitorContext) GetCurrentState() SystemStatus {
 	mc.sensorData.RLock()
 	defer mc.sensorData.RUnlock()
-	
+
 	uptime := time.Since(mc.startTime).String()
-	
+
 	return SystemStatus{
 		Temperature: mc.sensorData.Temperature,
 		Ozone:       mc.sensorData.Ozone,
@@ -116,12 +116,12 @@ func (mc *MonitorContext) ControlPump(command PumpCommand) {
 
 func (mc *MonitorContext) monitorTemperatures(sensors Sensors) {
 	defer mc.wg.Done()
-	
+
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
-	
+
 	slog.Info("Temperature monitoring started")
-	
+
 	for {
 		select {
 		case <-mc.ctx.Done():
@@ -129,7 +129,7 @@ func (mc *MonitorContext) monitorTemperatures(sensors Sensors) {
 			return
 		case <-ticker.C:
 			waterTemp, roomTemp, err := sensors.ReadTemperatures()
-			
+
 			mc.sensorData.Lock()
 			mc.sensorData.Temperature = TemperatureData{
 				WaterTemp: waterTemp,
@@ -150,14 +150,14 @@ func (mc *MonitorContext) monitorTemperatures(sensors Sensors) {
 
 func (mc *MonitorContext) monitorOzone(sensors Sensors) {
 	defer mc.wg.Done()
-	
+
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
-	
+
 	var ozoneStartTime time.Time
 	var ozoneDuration int
 	var ozoneRunning bool
-	
+
 	// Ensure ozone is OFF at system startup
 	slog.Info("Ensuring ozone is OFF at startup...")
 	if err := sensors.TurnOzoneOff(); err != nil {
@@ -168,9 +168,9 @@ func (mc *MonitorContext) monitorOzone(sensors Sensors) {
 	} else {
 		slog.Info("Ozone confirmed OFF at startup")
 	}
-	
+
 	slog.Info("Ozone monitoring started")
-	
+
 	for {
 		select {
 		case <-mc.ctx.Done():
@@ -218,7 +218,7 @@ func (mc *MonitorContext) monitorOzone(sensors Sensors) {
 					slog.Info("Ozone auto-stopped after duration")
 				}
 			}
-			
+
 			// Update ozone state
 			var secondsLeft float64
 			if ozoneRunning {
@@ -229,7 +229,7 @@ func (mc *MonitorContext) monitorOzone(sensors Sensors) {
 					secondsLeft = 0
 				}
 			}
-			
+
 			mc.sensorData.Lock()
 			mc.sensorData.Ozone = OzoneData{
 				Running:     ozoneRunning,
@@ -245,16 +245,16 @@ func (mc *MonitorContext) monitorOzone(sensors Sensors) {
 
 func (mc *MonitorContext) monitorPumpPower(sensors Sensors) {
 	defer mc.wg.Done()
-	
+
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
-	
-	slog.Info("Pump power monitoring started")
-	
+
+	slog.Info("Pump monitoring started")
+
 	for {
 		select {
 		case <-mc.ctx.Done():
-			slog.Info("Pump power monitoring stopped")
+			slog.Info("Pump monitoring stopped")
 			return
 		case command := <-mc.pumpControlCh:
 			switch command.Action {
@@ -280,19 +280,16 @@ func (mc *MonitorContext) monitorPumpPower(sensors Sensors) {
 				}
 			}
 		case <-ticker.C:
-			powerOn, current, voltage, power, err := sensors.ReadPumpPower()
-			
+			powerOn, err := sensors.ReadPumpStatus()
+
 			mc.sensorData.Lock()
 			mc.sensorData.Pump = PumpData{
 				PowerOn:   powerOn,
-				Current:   current,
-				Voltage:   voltage,
-				Power:     power,
 				Timestamp: time.Now(),
 			}
 			if err != nil {
 				mc.sensorData.Pump.Error = err.Error()
-				slog.Error("Pump power read error", "error", err)
+				slog.Error("Pump status read error", "error", err)
 			} else {
 				mc.sensorData.Pump.Error = ""
 			}
@@ -304,12 +301,12 @@ func (mc *MonitorContext) monitorPumpPower(sensors Sensors) {
 
 func (mc *MonitorContext) monitorLeaks(sensors Sensors) {
 	defer mc.wg.Done()
-	
+
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
-	
+
 	slog.Info("Leak monitoring started")
-	
+
 	for {
 		select {
 		case <-mc.ctx.Done():
@@ -317,7 +314,7 @@ func (mc *MonitorContext) monitorLeaks(sensors Sensors) {
 			return
 		case <-ticker.C:
 			detected, location, err := sensors.ReadLeakSensor()
-			
+
 			mc.sensorData.Lock()
 			mc.sensorData.Leak = LeakData{
 				Detected:  detected,
@@ -332,7 +329,7 @@ func (mc *MonitorContext) monitorLeaks(sensors Sensors) {
 			}
 			mc.sensorData.LastUpdated = time.Now()
 			mc.sensorData.Unlock()
-			
+
 			// Log leak detection/clearing
 			if detected {
 				slog.Warn("LEAK DETECTED", "location", location)
@@ -340,3 +337,4 @@ func (mc *MonitorContext) monitorLeaks(sensors Sensors) {
 		}
 	}
 }
+

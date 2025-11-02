@@ -84,6 +84,13 @@ func main() {
 
 	config := hwConfig
 
+	// Initialize sensors (opens GPIO once)
+	if err := sensors.Init(); err != nil {
+		slog.Error("Failed to initialize sensors", "error", err)
+		os.Exit(1)
+	}
+	defer sensors.Close()
+
 	// Start monitoring routines
 	monitor.Start(sensors)
 	defer monitor.Stop(sensors)
